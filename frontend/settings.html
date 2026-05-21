@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>通知設定 | SO DESIGN</title>
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <header class="header">
+    <div>
+      <h1>SO DESIGN 問い合わせ管理</h1>
+      <span class="subtitle">通知設定</span>
+    </div>
+    <nav class="nav">
+      <a href="/">一覧</a>
+      <a href="/settings.html" class="active">設定</a>
+      <button type="button" class="btn btn-outline btn-sm" id="logout-btn" style="color:#fff;border-color:rgba(255,255,255,0.5)">ログアウト</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <div id="alert-area"></div>
+
+    <form id="settings-form">
+      <section class="settings-section">
+        <h2>通知先の選択</h2>
+        <p class="hint">Slack と Chatwork は同時に有効にできます。</p>
+        <div class="form-row">
+          <input type="checkbox" id="notify-slack" name="notifySlack">
+          <label for="notify-slack" style="margin:0">Slack に通知する</label>
+        </div>
+        <div class="form-row">
+          <input type="checkbox" id="notify-chatwork" name="notifyChatwork">
+          <label for="notify-chatwork" style="margin:0">Chatwork に通知する</label>
+        </div>
+      </section>
+
+      <section class="settings-section">
+        <h2>Slack 設定</h2>
+        <label for="slack-webhook">Incoming Webhook URL</label>
+        <input type="url" id="slack-webhook" name="slackWebhookUrl" placeholder="https://hooks.slack.com/services/...">
+        <p class="hint">空欄のまま保存すると、現在の設定を維持します。</p>
+      </section>
+
+      <section class="settings-section">
+        <h2>Chatwork 設定</h2>
+        <label for="chatwork-token">API Token</label>
+        <input type="text" id="chatwork-token" name="chatworkApiToken" placeholder="API Token" autocomplete="off">
+        <label for="chatwork-room">Room ID</label>
+        <input type="text" id="chatwork-room" name="chatworkRoomId" placeholder="ルームID（数字）">
+        <p class="hint">Token は空欄のまま保存すると、現在の設定を維持します。</p>
+      </section>
+
+      <div style="display:flex;gap:0.75rem;flex-wrap:wrap">
+        <button type="submit" class="btn btn-primary">設定を保存</button>
+        <button type="button" class="btn btn-secondary" id="test-btn">テスト通知を送信</button>
+      </div>
+    </form>
+
+    <section class="settings-section errors-section">
+      <h2>通知エラーログ</h2>
+      <div id="errors-loading" class="loading">読み込み中...</div>
+      <div id="errors-list"></div>
+    </section>
+  </main>
+
+  <script src="/assets/app.js"></script>
+  <script>
+    async function init() {
+      await SODesignApp.checkAuth();
+      document.getElementById('logout-btn').addEventListener('click', SODesignApp.logout);
+      document.getElementById('settings-form').addEventListener('submit', saveSettings);
+      document.getElementById('test-btn').addEventListener('click', sendTest);
+      await loadSettings();
+      await loadErrors();
+    }
+
+    async function loadSettings() {
+      try {
+        const data = await SODesignApp.API.get('/api/settings');
+        document.getElementById('notify-slack').checked = data.notifySlack;
+        document.getElementById('notify-chatwork').checked = data.notifyChatwork;
+        if (data.hasSlackWebhook) {
+          document.getElementById('slack-webhook').placeholder = `設定済み (${data.slackWebhookUrl})`;
+        }
+        if (data.hasChatworkToken) {
+          document.getElementById('chatwork-token').placeholder = `設定済み (${data.chatworkApiToken})`;
+        }
+        document.getElementById('chatwork-room').value = data.chatworkRoomId || '';
+      } catch {
+        SODesignApp.showAlert(document.getElementById('alert-area'), '設定の読み込みに失敗しました');
+      }
+    }
+
+    async function saveSettings(e) {
+      e.preventDefault();
+      const alertArea = document.getElementById('alert-area');
+      const body = {
+        notifySlack: document.getElementById('notify-slack').checked,
+        notifyChatwork: document.getElementById('notify-chatwork').checked,
+      };
+
+      const slackUrl = document.getElementById('slack-webhook').value.trim();
+      const chatworkToken = document.getElementById('chatwork-token').value.trim();
+      const chatworkRoom = document.getElementById('chatwork-room').value.trim();
+
+      if (slackUrl) body.slackWebhookUrl = slackUrl;
+      if (chatworkToken) body.chatworkApiToken = chatworkToken;
+      if (chatworkRoom) body.chatworkRoomId = chatworkRoom;
+
+      try {
+        const data = await SODesignApp.API.put('/api/settings', body);
+        if (data.success) {
+          SODesignApp.showAlert(alertArea, '設定を保存しました', 'success');
+          document.getElementById('slack-webhook').value = '';
+          document.getElementById('chatwork-token').value = '';
+          await loadSettings();
+        }
+      } catch {
+        SODesignApp.showAlert(alertArea, '設定の保存に失敗しました');
+      }
+    }
+
+    async function sendTest() {
+      const alertArea = document.getElementById('alert-area');
+      try {
+        const data = await SODesignApp.API.post('/api/settings/test', {});
+        SODesignApp.showAlert(alertArea, data.message || 'テスト通知を送信しました', 'success');
+      } catch (err) {
+        SODesignApp.showAlert(alertArea, err.data?.error || err.message || 'テスト送信に失敗しました');
+      }
+    }
+
+    async function loadErrors() {
+      const loading = document.getElementById('errors-loading');
+      const list = document.getElementById('errors-list');
+      try {
+        const data = await SODesignApp.API.get('/api/errors');
+        loading.classList.add('hidden');
+        if (!data.errors?.length) {
+          list.innerHTML = '<p class="hint">エラーはありません</p>';
+          return;
+        }
+        list.innerHTML = data.errors
+          .map(
+            (e) => `
+          <div class="error-item">
+            <strong>${e.channel}</strong>
+            ${e.sender_name ? ` — ${e.sender_name}` : ''}
+            <br>${escapeHtml(e.error_message)}
+            <br><small>${SODesignApp.formatDate(e.created_at)}</small>
+          </div>
+        `
+          )
+          .join('');
+      } catch {
+        loading.textContent = 'エラー一覧の取得に失敗しました';
+      }
+    }
+
+    function escapeHtml(str) {
+      const div = document.createElement('div');
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
+    init();
+  </script>
+</body>
+</html>

@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ログイン | SO DESIGN 問い合わせ管理</title>
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <div class="login-wrap">
+    <div class="login-card">
+      <h1>SO DESIGN</h1>
+      <p class="brand">問い合わせ自動検知システム</p>
+      <div id="alert-area"></div>
+      <form id="login-form">
+        <label for="password">パスワード</label>
+        <input type="password" id="password" name="password" required autocomplete="current-password" placeholder="パスワードを入力">
+        <button type="submit" class="btn btn-primary" style="width:100%">ログイン</button>
+      </form>
+    </div>
+  </div>
+  <script src="/assets/app.js"></script>
+  <script>
+    (async () => {
+      const check = await fetch('/api/auth/check', { credentials: 'same-origin' });
+      const data = await check.json();
+      if (data.authenticated) {
+        window.location.href = '/';
+      }
+    })();
+
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const password = document.getElementById('password').value;
+      const alertArea = document.getElementById('alert-area');
+
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ password }),
+        });
+        const data = await res.json();
+        if (res.ok) {
+          window.location.href = '/';
+        } else {
+          SODesignApp.showAlert(alertArea, data.error || 'ログインに失敗しました');
+        }
+      } catch {
+        SODesignApp.showAlert(alertArea, '通信エラーが発生しました');
+      }
+    });
+  </script>
+</body>
+</html>

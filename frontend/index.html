@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>問い合わせ一覧 | SO DESIGN</title>
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <header class="header">
+    <div>
+      <h1>SO DESIGN 問い合わせ管理</h1>
+      <span class="subtitle">SO DESIGN株式会社</span>
+    </div>
+    <nav class="nav">
+      <a href="/" class="active">一覧</a>
+      <a href="/settings.html">設定</a>
+      <button type="button" class="btn btn-outline btn-sm" id="logout-btn" style="color:#fff;border-color:rgba(255,255,255,0.5)">ログアウト</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <div id="alert-area"></div>
+
+    <div class="filters" id="filters">
+      <button class="filter-btn active" data-source="all">全件</button>
+      <button class="filter-btn" data-source="instagram_dm">💬 DM</button>
+      <button class="filter-btn" data-source="instagram_comment">📝 コメント</button>
+      <button class="filter-btn" data-source="instagram_story">📸 ストーリーズ</button>
+      <button class="filter-btn" data-source="hp_form">🏠 HP</button>
+    </div>
+
+    <div id="loading" class="loading">読み込み中...</div>
+    <ul id="inquiry-list" class="inquiry-list hidden"></ul>
+    <div id="empty-state" class="empty-state hidden">問い合わせはまだありません</div>
+  </main>
+
+  <script src="/assets/app.js"></script>
+  <script>
+    let currentFilter = 'all';
+
+    async function init() {
+      await SODesignApp.checkAuth();
+      document.getElementById('logout-btn').addEventListener('click', SODesignApp.logout);
+      document.getElementById('filters').addEventListener('click', onFilterClick);
+      await loadInquiries();
+    }
+
+    function onFilterClick(e) {
+      const btn = e.target.closest('.filter-btn');
+      if (!btn) return;
+      document.querySelectorAll('.filter-btn').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentFilter = btn.dataset.source;
+      loadInquiries();
+    }
+
+    async function loadInquiries() {
+      const loading = document.getElementById('loading');
+      const list = document.getElementById('inquiry-list');
+      const empty = document.getElementById('empty-state');
+
+      loading.classList.remove('hidden');
+      list.classList.add('hidden');
+      empty.classList.add('hidden');
+
+      try {
+        const query = currentFilter === 'all' ? '' : `?source=${currentFilter}`;
+        const data = await SODesignApp.API.get(`/api/inquiries${query}`);
+        loading.classList.add('hidden');
+
+        if (!data.inquiries?.length) {
+          empty.classList.remove('hidden');
+          return;
+        }
+
+        list.innerHTML = data.inquiries.map(renderInquiry).join('');
+        list.classList.remove('hidden');
+        list.querySelectorAll('[data-mark-read]').forEach((btn) => {
+          btn.addEventListener('click', () => markRead(btn.dataset.markRead));
+        });
+      } catch (err) {
+        loading.classList.add('hidden');
+        SODesignApp.showAlert(document.getElementById('alert-area'), '一覧の取得に失敗しました');
+      }
+    }
+
+    function renderInquiry(item) {
+      const icon = SODesignApp.sourceIcon(item.source);
+      const badgeClass = SODesignApp.sourceBadgeClass(item.source);
+      const unreadClass = item.isRead ? '' : 'unread';
+      const linkBtn = item.dmLink
+        ? `<a href="${escapeHtml(item.dmLink)}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">DMを開く</a>`
+        : item.postUrl
+          ? `<a href="${escapeHtml(item.postUrl)}" target="_blank" rel="noopener" class="btn btn-outline btn-sm">投稿を見る</a>`
+          : '';
+
+      const markReadBtn = item.isRead
+        ? ''
+        : `<button type="button" class="btn btn-outline btn-sm" data-mark-read="${item.id}">既読にする</button>`;
+
+      return `
+        <li class="inquiry-item ${unreadClass}" data-id="${item.id}">
+          <header>
+            <div>
+              <strong>${icon} ${escapeHtml(item.senderName || '不明')}</strong>
+              <span class="badge ${badgeClass}">${escapeHtml(item.sourceLabel)}</span>
+              ${item.purpose ? `<span class="badge">${escapeHtml(item.purpose)}</span>` : ''}
+            </div>
+            <span class="inquiry-meta">${SODesignApp.formatDate(item.receivedAt)}</span>
+          </header>
+          <p class="inquiry-body">${escapeHtml(item.messageBody)}</p>
+          ${item.formattedMessage ? `<pre class="inquiry-formatted">${escapeHtml(item.formattedMessage)}</pre>` : ''}
+          <div class="inquiry-actions">
+            ${linkBtn}
+            ${markReadBtn}
+            <span class="inquiry-meta">通知: ${escapeHtml(item.notificationStatus || '—')}</span>
+          </div>
+        </li>
+      `;
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      const div = document.createElement('div');
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
+    async function markRead(id) {
+      try {
+        await SODesignApp.API.patch(`/api/inquiries/${id}/read`);
+        await loadInquiries();
+      } catch {
+        SODesignApp.showAlert(document.getElementById('alert-area'), '既読の更新に失敗しました');
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>
